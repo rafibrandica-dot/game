@@ -168,6 +168,112 @@
     letter-spacing: 0.15em;
     text-align: center;
   }
+
+  /* ─── Mobile D-Pad Controls ────────────────────────────────── */
+  #mobile-controls {
+    display: none;         /* hidden on desktop, shown via JS on touch devices */
+    margin-top: 14px;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .dpad-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Each d-pad button */
+  .dpad-btn {
+    width: 64px;
+    height: 64px;
+    border-radius: 10px;
+    border: 2px solid rgba(0,245,255,0.35);
+    background: rgba(0,245,255,0.07);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: none;
+    transition: background 0.1s, border-color 0.1s, box-shadow 0.1s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  /* Arrow SVG icon inside button */
+  .dpad-btn svg {
+    width: 28px;
+    height: 28px;
+    fill: rgba(0,245,255,0.7);
+    transition: fill 0.1s;
+    pointer-events: none;
+  }
+
+  /* Active / pressed state */
+  .dpad-btn.active,
+  .dpad-btn:active {
+    background: rgba(0,245,255,0.22);
+    border-color: var(--neon-cyan);
+    box-shadow: 0 0 16px rgba(0,245,255,0.5), inset 0 0 8px rgba(0,245,255,0.15);
+  }
+  .dpad-btn.active svg,
+  .dpad-btn:active svg {
+    fill: var(--neon-cyan);
+  }
+
+  /* Up/Down buttons slightly taller for throttle feel */
+  .dpad-btn.up-btn,
+  .dpad-btn.down-btn {
+    width: 64px;
+    height: 56px;
+    border-color: rgba(255,45,120,0.35);
+    background: rgba(255,45,120,0.07);
+  }
+  .dpad-btn.up-btn svg,
+  .dpad-btn.down-btn svg {
+    fill: rgba(255,45,120,0.7);
+  }
+  .dpad-btn.up-btn.active,
+  .dpad-btn.down-btn.active,
+  .dpad-btn.up-btn:active,
+  .dpad-btn.down-btn:active {
+    background: rgba(255,45,120,0.22);
+    border-color: var(--neon-pink);
+    box-shadow: 0 0 16px rgba(255,45,120,0.5), inset 0 0 8px rgba(255,45,120,0.15);
+  }
+  .dpad-btn.up-btn.active svg,
+  .dpad-btn.down-btn.active svg,
+  .dpad-btn.up-btn:active svg,
+  .dpad-btn.down-btn:active svg {
+    fill: var(--neon-pink);
+  }
+
+  /* Invisible spacer (centre of d-pad cross) */
+  .dpad-center {
+    width: 64px;
+    height: 64px;
+    border-radius: 10px;
+    background: rgba(255,255,255,0.03);
+    border: 2px solid rgba(255,255,255,0.06);
+  }
+
+  /* Mobile label */
+  #mobile-label {
+    font-size: 0.58rem;
+    color: #2a2e38;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    margin-top: 4px;
+  }
+
+  /* Show mobile controls on touch screens */
+  @media (hover: none) and (pointer: coarse) {
+    #mobile-controls { display: flex; }
+    #controls-hint   { display: none; }
+  }
 </style>
 </head>
 <body>
@@ -216,6 +322,37 @@
 </div>
 
 <p id="controls-hint">↑ ↓ ← →  or  W A S D</p>
+
+<!-- ── Mobile D-Pad ───────────────────────────────── -->
+<div id="mobile-controls">
+
+  <!-- UP row -->
+  <div class="dpad-row">
+    <div class="dpad-btn up-btn" id="btn-up">
+      <svg viewBox="0 0 24 24"><path d="M12 4l-8 10h5v6h6v-6h5z"/></svg>
+    </div>
+  </div>
+
+  <!-- MIDDLE row: LEFT · centre · RIGHT -->
+  <div class="dpad-row">
+    <div class="dpad-btn left-btn" id="btn-left">
+      <svg viewBox="0 0 24 24"><path d="M4 12l10-8v5h6v6h-6v5z"/></svg>
+    </div>
+    <div class="dpad-center"></div>
+    <div class="dpad-btn right-btn" id="btn-right">
+      <svg viewBox="0 0 24 24"><path d="M20 12l-10 8v-5H4v-6h6V4z"/></svg>
+    </div>
+  </div>
+
+  <!-- DOWN row -->
+  <div class="dpad-row">
+    <div class="dpad-btn down-btn" id="btn-down">
+      <svg viewBox="0 0 24 24"><path d="M12 20l8-10h-5V4H9v6H4z"/></svg>
+    </div>
+  </div>
+
+  <span id="mobile-label">touch controls</span>
+</div>
 
 <script>
 /* ═══════════════════════════════════════════════════════════════
@@ -299,6 +436,50 @@ let enemies = [];
 
 // Input
 const keys = {};
+
+/* ── Mobile Touch Controls ───────────────────────────────────── */
+// Maps button id → key name used in isLeft/isRight/isUp/isDown
+const DPAD_MAP = {
+  'btn-left':  'ArrowLeft',
+  'btn-right': 'ArrowRight',
+  'btn-up':    'ArrowUp',
+  'btn-down':  'ArrowDown',
+};
+
+function bindDpadButton(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const key = DPAD_MAP[id];
+
+  function press(e) {
+    e.preventDefault();
+    keys[key] = true;
+    el.classList.add('active');
+    // Resume AudioContext on first touch (browser autoplay policy)
+    getAudio();
+  }
+  function release(e) {
+    e.preventDefault();
+    keys[key] = false;
+    el.classList.remove('active');
+  }
+
+  el.addEventListener('touchstart',  press,   { passive: false });
+  el.addEventListener('touchend',    release, { passive: false });
+  el.addEventListener('touchcancel', release, { passive: false });
+  // Also support mouse for desktop testing of the buttons
+  el.addEventListener('mousedown',   press);
+  el.addEventListener('mouseup',     release);
+  el.addEventListener('mouseleave',  release);
+}
+
+Object.keys(DPAD_MAP).forEach(bindDpadButton);
+
+// Auto-show mobile controls if touch device (JS fallback for non-CSS-media contexts)
+if (window.matchMedia('(hover: none) and (pointer: coarse)').matches) {
+  document.getElementById('mobile-controls').style.display = 'flex';
+  document.getElementById('controls-hint').style.display   = 'none';
+}
 
 /* ── 3. Audio (Web Audio API) ────────────────────────────────── */
 let audioCtx = null;
