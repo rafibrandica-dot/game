@@ -1,0 +1,776 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEON DRIFT — Racing Game</title>
+<style>
+  /* ─── Reset & Base ─────────────────────────────────────────── */
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --road:      #111318;
+    --asphalt:   #1a1d24;
+    --lane:      #f5c518;
+    --curb-l:    #e63946;
+    --curb-r:    #e63946;
+    --neon-cyan: #00f5ff;
+    --neon-pink: #ff2d78;
+    --neon-gold: #ffd60a;
+    --ui-bg:     rgba(10,12,18,0.92);
+    --font-hud:  'Courier New', monospace;
+  }
+
+  body {
+    background: #05060a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: var(--font-hud);
+    color: #fff;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* ─── Scanline overlay ─────────────────────────────────────── */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 3px,
+      rgba(0,0,0,0.08) 3px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  /* ─── Title & HUD ──────────────────────────────────────────── */
+  #title-bar {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 10px;
+    letter-spacing: 0.18em;
+  }
+  #title-bar h1 {
+    font-size: 1.5rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    color: var(--neon-cyan);
+    text-shadow: 0 0 12px var(--neon-cyan), 0 0 30px var(--neon-cyan);
+  }
+  #title-bar span {
+    font-size: 0.75rem;
+    color: #555;
+    letter-spacing: 0.3em;
+  }
+
+  #hud {
+    display: flex;
+    justify-content: space-between;
+    width: 420px;
+    margin-bottom: 8px;
+    padding: 6px 14px;
+    background: var(--ui-bg);
+    border: 1px solid #222;
+    border-radius: 4px;
+  }
+  .hud-item { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+  .hud-label { font-size: 0.6rem; color: #555; letter-spacing: 0.2em; text-transform: uppercase; }
+  .hud-value { font-size: 1.1rem; color: var(--neon-gold); text-shadow: 0 0 8px var(--neon-gold); letter-spacing: 0.1em; }
+  #speed-value { color: var(--neon-pink); text-shadow: 0 0 8px var(--neon-pink); }
+
+  /* ─── Canvas wrapper ───────────────────────────────────────── */
+  #canvas-wrapper {
+    position: relative;
+    border: 2px solid #222;
+    border-radius: 6px;
+    overflow: hidden;
+    box-shadow:
+      0 0 0 1px #333,
+      0 0 40px rgba(0,245,255,0.08),
+      0 0 80px rgba(0,0,0,0.8);
+  }
+
+  canvas {
+    display: block;
+    background: var(--road);
+  }
+
+  /* ─── Overlay screens ──────────────────────────────────────── */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(5,6,10,0.88);
+    backdrop-filter: blur(2px);
+    gap: 18px;
+    transition: opacity 0.3s;
+  }
+  .overlay.hidden { opacity: 0; pointer-events: none; }
+
+  .overlay h2 {
+    font-size: 2.2rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+  }
+  .overlay p {
+    font-size: 0.8rem;
+    color: #666;
+    letter-spacing: 0.2em;
+  }
+  .overlay .score-display {
+    font-size: 1rem;
+    color: var(--neon-gold);
+    text-shadow: 0 0 10px var(--neon-gold);
+    letter-spacing: 0.15em;
+  }
+
+  /* START screen */
+  #start-screen h2 { color: var(--neon-cyan); text-shadow: 0 0 20px var(--neon-cyan); }
+
+  /* GAME OVER screen */
+  #gameover-screen h2 { color: var(--neon-pink); text-shadow: 0 0 20px var(--neon-pink); }
+
+  /* Shared button */
+  .btn {
+    padding: 12px 36px;
+    border: 2px solid var(--neon-cyan);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--neon-cyan);
+    font-family: var(--font-hud);
+    font-size: 0.9rem;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background 0.15s, box-shadow 0.15s;
+  }
+  .btn:hover {
+    background: rgba(0,245,255,0.12);
+    box-shadow: 0 0 18px rgba(0,245,255,0.4);
+  }
+
+  /* Controls hint */
+  #controls-hint {
+    margin-top: 10px;
+    font-size: 0.65rem;
+    color: #333;
+    letter-spacing: 0.15em;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+
+<!-- ── Title ───────────────────────────────────── -->
+<div id="title-bar">
+  <h1>Neon Drift</h1>
+  <span>arcade racer</span>
+</div>
+
+<!-- ── HUD ────────────────────────────────────── -->
+<div id="hud">
+  <div class="hud-item">
+    <span class="hud-label">Score</span>
+    <span class="hud-value" id="score-value">000000</span>
+  </div>
+  <div class="hud-item">
+    <span class="hud-label">Best</span>
+    <span class="hud-value" id="best-value">000000</span>
+  </div>
+  <div class="hud-item">
+    <span class="hud-label">Speed</span>
+    <span class="hud-value" id="speed-value">1x</span>
+  </div>
+</div>
+
+<!-- ── Canvas ─────────────────────────────────── -->
+<div id="canvas-wrapper">
+  <canvas id="gameCanvas" width="420" height="620"></canvas>
+
+  <!-- START screen -->
+  <div class="overlay" id="start-screen">
+    <h2>Neon Drift</h2>
+    <p>Dodge the traffic. Survive.</p>
+    <button class="btn" id="start-btn">Start Engine</button>
+    <p>Arrow Keys or WASD to steer</p>
+  </div>
+
+  <!-- GAME OVER screen -->
+  <div class="overlay hidden" id="gameover-screen">
+    <h2>Game Over</h2>
+    <div class="score-display" id="final-score">Score: 000000</div>
+    <div class="score-display" id="new-best" style="color:#ffd60a;font-size:0.8rem;display:none;">✦ New Best! ✦</div>
+    <button class="btn" id="restart-btn">Try Again</button>
+  </div>
+</div>
+
+<p id="controls-hint">↑ ↓ ← →  or  W A S D</p>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   NEON DRIFT — Single-file Canvas Racing Game
+   ─────────────────────────────────────────────────────────────
+   Sections:
+     1. Constants & Config
+     2. State & Entities
+     3. Audio (Web Audio API — no external libs)
+     4. Input Handler
+     5. Game Logic (spawn, move, collide)
+     6. Renderer
+     7. Game Loop
+     8. UI / Screen Management
+═══════════════════════════════════════════════════════════════ */
+
+/* ── 1. Constants & Config ───────────────────────────────────── */
+const C       = document.getElementById('gameCanvas');
+const ctx     = C.getContext('2d');
+const W       = C.width;        // 420
+const H       = C.height;       // 620
+
+// Road geometry
+const ROAD_LEFT  = 60;
+const ROAD_RIGHT = W - 60;
+const ROAD_W     = ROAD_RIGHT - ROAD_LEFT;   // 300
+
+// Lanes: 3 lanes, centres
+const LANE_COUNT = 3;
+const LANE_W     = ROAD_W / LANE_COUNT;      // 100
+const LANE_CENTERS = [
+  ROAD_LEFT + LANE_W * 0.5,   // 110
+  ROAD_LEFT + LANE_W * 1.5,   // 210
+  ROAD_LEFT + LANE_W * 2.5,   // 310
+];
+
+// Player car dimensions
+const P_W = 34, P_H = 60;
+
+// Enemy car pool config
+const ENEMY_W  = 34;
+const ENEMY_H  = 58;
+const SPAWN_Y  = -ENEMY_H - 10;
+const MIN_SPAWN_INTERVAL = 38;  // frames (floor)
+const BASE_SPAWN_INTERVAL= 80;
+
+// Speed scaling
+const BASE_SPEED    = 4;    // px/frame road scroll
+const SPEED_STEP    = 0.4;  // added every 1000 pts
+const MAX_SPEED_MUL = 4.5;
+
+// Lane dash config
+const DASH_H   = 48;
+const DASH_GAP = 32;
+const DASH_W   = 8;
+
+/* ── 2. State & Entities ─────────────────────────────────────── */
+let gameState    = 'start';   // 'start' | 'playing' | 'over'
+let score        = 0;
+let bestScore    = parseInt(localStorage.getItem('neonDriftBest') || '0');
+let frameCount   = 0;
+let laneOffset   = 0;         // scrolling lane dash offset
+let speed        = BASE_SPEED;
+let spawnTimer   = 0;
+let spawnInterval= BASE_SPAWN_INTERVAL;
+let rafId        = null;
+
+// Player
+const player = {
+  x: LANE_CENTERS[1],
+  y: H - 120,
+  w: P_W,
+  h: P_H,
+  lane: 1,         // current lane index
+  targetX: LANE_CENTERS[1],
+  vel: 0,          // vertical velocity (for up/down movement)
+};
+
+// Enemy pool
+let enemies = [];
+
+// Input
+const keys = {};
+
+/* ── 3. Audio (Web Audio API) ────────────────────────────────── */
+let audioCtx = null;
+
+function getAudio() {
+  if (!audioCtx) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch(e) { return null; }
+  }
+  return audioCtx;
+}
+
+function playTone(freq, type, duration, vol = 0.18, startDelay = 0) {
+  const ac = getAudio(); if (!ac) return;
+  const osc  = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, ac.currentTime + startDelay);
+  gain.gain.setValueAtTime(vol, ac.currentTime + startDelay);
+  gain.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + startDelay + duration);
+  osc.start(ac.currentTime + startDelay);
+  osc.stop(ac.currentTime + startDelay + duration + 0.05);
+}
+
+function sfxPass()    { playTone(280, 'sine',   0.08, 0.10); }
+function sfxCrash()   {
+  playTone(180, 'sawtooth', 0.3, 0.25);
+  playTone(90,  'square',   0.4, 0.20, 0.05);
+}
+function sfxStart()   { playTone(440, 'sine', 0.12, 0.15); playTone(660, 'sine', 0.10, 0.12, 0.13); }
+
+/* ── 4. Input Handler ───────────────────────────────────────── */
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  // Prevent page scroll
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+function isLeft()  { return keys['ArrowLeft']  || keys['a'] || keys['A']; }
+function isRight() { return keys['ArrowRight'] || keys['d'] || keys['D']; }
+function isUp()    { return keys['ArrowUp']    || keys['w'] || keys['W']; }
+function isDown()  { return keys['ArrowDown']  || keys['s'] || keys['S']; }
+
+// Track lane change to avoid repeat triggers while held
+let laneChangeCooldown = 0;
+
+/* ── 5. Game Logic ──────────────────────────────────────────── */
+
+function resetGame() {
+  score        = 0;
+  frameCount   = 0;
+  laneOffset   = 0;
+  speed        = BASE_SPEED;
+  spawnTimer   = 0;
+  spawnInterval= BASE_SPAWN_INTERVAL;
+  enemies      = [];
+  laneChangeCooldown = 0;
+
+  player.lane    = 1;
+  player.x       = LANE_CENTERS[1];
+  player.targetX = LANE_CENTERS[1];
+  player.y       = H - 120;
+  player.vel     = 0;
+
+  Object.keys(keys).forEach(k => delete keys[k]);
+}
+
+function updateSpeed() {
+  // Speed multiplier increases every 1000 pts
+  const mul = Math.min(1 + Math.floor(score / 1000) * SPEED_STEP, MAX_SPEED_MUL);
+  speed = BASE_SPEED * mul;
+  spawnInterval = Math.max(MIN_SPAWN_INTERVAL, Math.round(BASE_SPAWN_INTERVAL / mul));
+}
+
+function spawnEnemy() {
+  // Pick a random lane
+  const lane = Math.floor(Math.random() * LANE_COUNT);
+  // Avoid spawning right on top of existing enemy in same lane
+  const blocked = enemies.some(e => e.lane === lane && e.y < ENEMY_H + 30);
+  if (!blocked) {
+    enemies.push({
+      x:    LANE_CENTERS[lane],
+      y:    SPAWN_Y,
+      w:    ENEMY_W,
+      h:    ENEMY_H,
+      lane: lane,
+      // Each enemy gets a random color style
+      style: Math.floor(Math.random() * 4),
+    });
+  }
+}
+
+function updatePlayer() {
+  // ── Horizontal (lane switching) ──
+  if (laneChangeCooldown > 0) laneChangeCooldown--;
+
+  if (isLeft() && laneChangeCooldown === 0 && player.lane > 0) {
+    player.lane--;
+    player.targetX = LANE_CENTERS[player.lane];
+    laneChangeCooldown = 14;
+    sfxPass();
+  }
+  if (isRight() && laneChangeCooldown === 0 && player.lane < LANE_COUNT - 1) {
+    player.lane++;
+    player.targetX = LANE_CENTERS[player.lane];
+    laneChangeCooldown = 14;
+    sfxPass();
+  }
+
+  // Smooth glide toward target lane
+  player.x += (player.targetX - player.x) * 0.22;
+
+  // ── Vertical (throttle / brake) ──
+  const MIN_Y = H * 0.35, MAX_Y = H - 70;
+
+  if (isUp())   player.vel = Math.max(player.vel - 0.5, -5);
+  else if (isDown()) player.vel = Math.min(player.vel + 0.5,  4);
+  else          player.vel *= 0.85;  // friction
+
+  player.y = Math.max(MIN_Y, Math.min(MAX_Y, player.y + player.vel));
+}
+
+function updateEnemies() {
+  for (let i = enemies.length - 1; i >= 0; i--) {
+    const e = enemies[i];
+    e.y += speed;
+    if (e.y > H + ENEMY_H) {
+      enemies.splice(i, 1);
+    }
+  }
+}
+
+function checkCollisions() {
+  // AABB collision with small inset for forgiveness
+  const inset = 6;
+  const px1 = player.x - P_W/2 + inset;
+  const px2 = player.x + P_W/2 - inset;
+  const py1 = player.y - P_H/2 + inset;
+  const py2 = player.y + P_H/2 - inset;
+
+  for (const e of enemies) {
+    const ex1 = e.x - e.w/2 + inset;
+    const ex2 = e.x + e.w/2 - inset;
+    const ey1 = e.y - e.h/2 + inset;
+    const ey2 = e.y + e.h/2 - inset;
+
+    if (px2 > ex1 && px1 < ex2 && py2 > ey1 && py1 < ey2) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/* ── 6. Renderer ────────────────────────────────────────────── */
+
+// Colour palettes for enemy cars (4 styles)
+const ENEMY_PALETTES = [
+  { body: '#e63946', roof: '#ff6b78', glass: '#1a1a2e', detail: '#ffd60a' }, // Red
+  { body: '#f4a261', roof: '#f9c57b', glass: '#1a1a2e', detail: '#e76f51' }, // Orange
+  { body: '#2a9d8f', roof: '#52c7bb', glass: '#1a1a2e', detail: '#e9c46a' }, // Teal
+  { body: '#7209b7', roof: '#b5179e', glass: '#1a1a2e', detail: '#f72585' }, // Purple
+];
+
+function drawRoad() {
+  // Sky / off-road verge
+  ctx.fillStyle = '#0d0f14';
+  ctx.fillRect(0, 0, W, H);
+
+  // Asphalt body
+  ctx.fillStyle = '#13151b';
+  ctx.fillRect(ROAD_LEFT, 0, ROAD_W, H);
+
+  // Subtle road gradient for depth
+  const grad = ctx.createLinearGradient(ROAD_LEFT, 0, ROAD_RIGHT, 0);
+  grad.addColorStop(0,   'rgba(0,0,0,0.25)');
+  grad.addColorStop(0.5, 'rgba(0,0,0,0)');
+  grad.addColorStop(1,   'rgba(0,0,0,0.25)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(ROAD_LEFT, 0, ROAD_W, H);
+
+  // Red/white curb stripes — left
+  drawCurb(ROAD_LEFT - 20, 20);
+  // Red/white curb stripes — right
+  drawCurb(ROAD_RIGHT, 20);
+
+  // Lane dashes
+  ctx.fillStyle = '#f5c51888';
+  for (let lane = 1; lane < LANE_COUNT; lane++) {
+    const lx = ROAD_LEFT + lane * LANE_W - DASH_W / 2;
+    let y = (laneOffset % (DASH_H + DASH_GAP)) - DASH_H;
+    while (y < H) {
+      ctx.fillRect(lx, y, DASH_W, DASH_H);
+      y += DASH_H + DASH_GAP;
+    }
+  }
+}
+
+function drawCurb(x, width) {
+  const stripeH = 28;
+  let y = (laneOffset % (stripeH * 2)) - stripeH * 2;
+  let toggle = 0;
+  while (y < H) {
+    ctx.fillStyle = toggle % 2 === 0 ? '#e63946cc' : '#ffffffcc';
+    ctx.fillRect(x, y, width, stripeH);
+    y += stripeH;
+    toggle++;
+  }
+}
+
+function drawCar(x, y, w, h, isPlayer) {
+  // Player car — cyan neon racer
+  if (isPlayer) {
+    drawPlayerCar(x, y, w, h);
+  }
+}
+
+function drawPlayerCar(cx, cy, w, h) {
+  const x = cx - w/2, y = cy - h/2;
+
+  // Glow
+  ctx.save();
+  ctx.shadowColor  = '#00f5ff';
+  ctx.shadowBlur   = 22;
+
+  // Body
+  ctx.fillStyle = '#00c8d7';
+  roundRect(ctx, x+2, y+8, w-4, h-16, 6);
+  ctx.fill();
+
+  // Hood & trunk panels
+  ctx.fillStyle = '#00e5f5';
+  roundRect(ctx, x+4, y+4, w-8, 22, 4);
+  ctx.fill();
+  roundRect(ctx, x+4, y+h-26, w-8, 18, 4);
+  ctx.fill();
+
+  // Windshield
+  ctx.fillStyle = '#001f3f';
+  ctx.globalAlpha = 0.85;
+  roundRect(ctx, x+6, y+22, w-12, 18, 3);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Rear window
+  ctx.fillStyle = '#001f3f';
+  ctx.globalAlpha = 0.7;
+  roundRect(ctx, x+7, y+h-24, w-14, 12, 3);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Headlights
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = '#ffffff';
+  ctx.shadowBlur  = 16;
+  ctx.fillRect(x+5,  y+5, 10, 5);
+  ctx.fillRect(x+w-15, y+5, 10, 5);
+
+  // Tail lights
+  ctx.fillStyle = '#ff2d78';
+  ctx.shadowColor = '#ff2d78';
+  ctx.shadowBlur  = 12;
+  ctx.fillRect(x+5,  y+h-8, 10, 5);
+  ctx.fillRect(x+w-15, y+h-8, 10, 5);
+
+  // Side stripe accent
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#ff2d78';
+  ctx.fillRect(x+1, cy-5, 3, 10);
+  ctx.fillRect(x+w-4, cy-5, 3, 10);
+
+  ctx.restore();
+}
+
+function drawEnemyCar(e) {
+  const pal = ENEMY_PALETTES[e.style];
+  const x = e.x - e.w/2, y = e.y - e.h/2;
+  const w = e.w, h = e.h;
+
+  ctx.save();
+  ctx.shadowColor = pal.body;
+  ctx.shadowBlur  = 14;
+
+  // Body
+  ctx.fillStyle = pal.body;
+  roundRect(ctx, x+2, y+8, w-4, h-16, 6);
+  ctx.fill();
+
+  // Roof highlight
+  ctx.fillStyle = pal.roof;
+  roundRect(ctx, x+4, y+8, w-8, 20, 4);
+  ctx.fill();
+
+  // Windshield (faces player — bottom of car)
+  ctx.fillStyle = pal.glass;
+  ctx.globalAlpha = 0.9;
+  roundRect(ctx, x+6, y+h-26, w-12, 16, 3);
+  ctx.fill();
+
+  // Front window
+  ctx.globalAlpha = 0.75;
+  roundRect(ctx, x+7, y+10, w-14, 14, 3);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // Headlights (at bottom — facing player)
+  ctx.fillStyle = '#ffe566';
+  ctx.shadowColor = '#ffe566';
+  ctx.shadowBlur  = 14;
+  ctx.fillRect(x+5,  y+h-7, 9, 5);
+  ctx.fillRect(x+w-14, y+h-7, 9, 5);
+
+  // Roof lights
+  ctx.fillStyle = pal.detail;
+  ctx.shadowColor = pal.detail;
+  ctx.shadowBlur  = 10;
+  ctx.fillRect(x+5, y+5, 9, 4);
+  ctx.fillRect(x+w-14, y+5, 9, 4);
+
+  ctx.restore();
+}
+
+function drawHUD() {
+  // Neon score glow effect (already in HTML HUD, but also subtle on canvas corner)
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,245,255,0.06)';
+  ctx.fillRect(ROAD_LEFT, 0, ROAD_W, 4);
+  ctx.restore();
+}
+
+// Utility: rounded rectangle path helper
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// Crash flash
+let crashFlash = 0;
+
+function drawCrashFlash() {
+  if (crashFlash > 0) {
+    ctx.save();
+    ctx.fillStyle = `rgba(255,45,120,${crashFlash * 0.55})`;
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+    crashFlash -= 0.08;
+  }
+}
+
+/* ── 7. Game Loop ───────────────────────────────────────────── */
+
+function gameLoop() {
+  if (gameState !== 'playing') return;
+
+  frameCount++;
+
+  // ── Update ──────────────────────────────────────────────────
+  // Scroll lane offset
+  laneOffset += speed;
+
+  // Score increases with time
+  score += Math.ceil(speed * 0.18);
+  updateSpeed();
+
+  // Input & player movement
+  updatePlayer();
+
+  // Enemy spawning
+  spawnTimer++;
+  if (spawnTimer >= spawnInterval) {
+    spawnEnemy();
+    spawnTimer = 0;
+  }
+
+  // Enemy movement
+  updateEnemies();
+
+  // Collision
+  if (checkCollisions()) {
+    crashFlash = 1;
+    sfxCrash();
+    triggerGameOver();
+    return;
+  }
+
+  // ── Render ──────────────────────────────────────────────────
+  ctx.clearRect(0, 0, W, H);
+  drawRoad();
+  enemies.forEach(drawEnemyCar);
+  drawCar(player.x, player.y, P_W, P_H, true);
+  drawHUD();
+  drawCrashFlash();
+
+  // ── Update HTML HUD ─────────────────────────────────────────
+  const speedMul = speed / BASE_SPEED;
+  document.getElementById('score-value').textContent = String(score).padStart(6,'0');
+  document.getElementById('speed-value').textContent = speedMul.toFixed(1) + 'x';
+
+  rafId = requestAnimationFrame(gameLoop);
+}
+
+/* ── 8. UI / Screen Management ──────────────────────────────── */
+
+function showScreen(id) {
+  document.getElementById('start-screen').classList.add('hidden');
+  document.getElementById('gameover-screen').classList.add('hidden');
+  if (id) document.getElementById(id).classList.remove('hidden');
+}
+
+function startGame() {
+  sfxStart();
+  resetGame();
+  showScreen(null);
+  gameState = 'playing';
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(gameLoop);
+}
+
+function triggerGameOver() {
+  gameState = 'over';
+  cancelAnimationFrame(rafId);
+
+  // Update best
+  let newBest = false;
+  if (score > bestScore) {
+    bestScore = score;
+    localStorage.setItem('neonDriftBest', bestScore);
+    newBest = true;
+  }
+
+  document.getElementById('final-score').textContent = 'Score: ' + String(score).padStart(6,'0');
+  document.getElementById('best-value').textContent  = String(bestScore).padStart(6,'0');
+  document.getElementById('new-best').style.display  = newBest ? 'block' : 'none';
+
+  // Delay showing game over screen so crash flash is visible
+  setTimeout(() => {
+    // Final render pass with flash
+    ctx.clearRect(0, 0, W, H);
+    drawRoad();
+    enemies.forEach(drawEnemyCar);
+    drawCar(player.x, player.y, P_W, P_H, true);
+    drawCrashFlash();
+    showScreen('gameover-screen');
+  }, 350);
+}
+
+// Button handlers
+document.getElementById('start-btn').addEventListener('click', startGame);
+document.getElementById('restart-btn').addEventListener('click', startGame);
+
+// Init best score display
+document.getElementById('best-value').textContent = String(bestScore).padStart(6,'0');
+
+// Draw idle road on canvas before game starts
+(function idleDraw() {
+  ctx.clearRect(0, 0, W, H);
+  drawRoad();
+  // Draw player car in centre lane statically
+  drawCar(LANE_CENTERS[1], H - 120, P_W, P_H, true);
+})();
+
+</script>
+</body>
+</html>
